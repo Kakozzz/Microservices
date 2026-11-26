@@ -12,8 +12,11 @@ Cada microservicio corre en su propio contenedor, expone una API REST JSON en su
 | `auth-api` | Java 21 (JDK HttpServer + sqlite-jdbc) | `eclipse-temurin:21-jre-alpine` | `8001` | `/data/auth.db` | `auth_data` | `256M` |
 | `orders-api` | Go 1.23 (`net/http` + `modernc.org/sqlite`) | `alpine:3.20` | `8002` | `/data/orders.db` | `orders_data` | `96M` |
 | `products-api` | JavaScript / Node.js 22 (Express + `node:sqlite`) | `node:22-alpine` | `8003` | `/data/products.db` | `products_data` | `160M` |
+| `frontend` | HTML/JS estático (Panel de prueba unificado) | `nginx:1.27-alpine` | `8080` | *(Sin BD propia)* | *(Sin volumen)* | `32M` |
 
-> **Consumo total configurado:** ≤ 672 MB de RAM en límites duros (en ejecución real suele rondar ~130–200 MB en total), ideal para una sola instancia EC2 `t3.micro` (1 GB RAM) o `t4g.small` (2 GB RAM).
+> **Consumo total real en ejecución:** ~105 MB de RAM entre los 5 contenedores juntos (límite máximo configurado: 704 MB), ideal para una sola instancia EC2 `t3.micro` (1 GB RAM) o `t4g.small` (2 GB RAM).
+>
+> **Panel Web interactivo:** Abre `http://localhost:8080` (o `http://<IP_PUBLICA_EC2>:8080` en AWS) para probar visualmente Login (`mc` / `admin123`), Usuarios, Productos y Pedidos contra los 4 microservicios.
 
 ---
 
@@ -37,10 +40,13 @@ Cada microservicio corre en su propio contenedor, expone una API REST JSON en su
 │   ├── go.mod
 │   ├── go.sum
 │   └── main.go
-└── products-api/       # JavaScript / Node.js (Puerto 8003)
+├── products-api/       # JavaScript / Node.js (Puerto 8003)
+│   ├── Dockerfile
+│   ├── package.json
+│   └── server.js
+└── frontend/           # Panel Web ligero Nginx (Puerto 8080)
     ├── Dockerfile
-    ├── package.json
-    └── server.js
+    └── index.html
 ```
 
 ---
@@ -211,6 +217,7 @@ En las **Inbound rules** (reglas de entrada) del Security Group de la instancia,
 | Custom TCP | TCP | `8001` | `0.0.0.0/0` (o tu IP) | `auth-api` |
 | Custom TCP | TCP | `8002` | `0.0.0.0/0` (o tu IP) | `orders-api` |
 | Custom TCP | TCP | `8003` | `0.0.0.0/0` (o tu IP) | `products-api` |
+| Custom TCP | TCP | `8080` | `0.0.0.0/0` (o tu IP) | Panel Web (`frontend`) |
 
 ### 3. Conectarse por SSH, crear Swap e instalar Docker + Docker Compose v2
 

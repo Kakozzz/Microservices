@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panel de Microservicios (Python · Java · Go · JS)</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #e2e8f0; padding: 20px; }
+    h1 { margin: 0 0 6px; font-size: 1.4rem; }
+    .sub { color: #94a3b8; font-size: 0.9rem; margin-bottom: 16px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .badge { padding: 6px 12px; border-radius: 999px; font-size: 0.8rem; background: #1e293b; border: 1px solid #334155; }
+    .ok { border-color: #22c55e; color: #86efac; }
+    .err { border-color: #ef4444; color: #fca5a5; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px; }
+    .card h2 { margin: 0 0 4px; font-size: 1.05rem; }
+    .meta { font-size: 0.78rem; color: #94a3b8; margin-bottom: 10px; }
+    form { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    input, select, button { padding: 7px 9px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-size: 0.85rem; }
+    input, select { flex: 1 1 110px; }
+    button { background: #2563eb; border-color: #2563eb; cursor: pointer; font-weight: 600; flex: 0 0 auto; }
+    button:hover { background: #1d4ed8; }
+    button.del { background: #dc2626; border-color: #dc2626; padding: 4px 8px; font-size: 0.75rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    th, td { text-align: left; padding: 6px; border-bottom: 1px solid #334155; }
+    th { color: #94a3b8; }
+    .msg { padding: 7px 10px; border-radius: 6px; font-size: 0.82rem; margin-bottom: 8px; background: #0f172a; }
+  </style>
+</head>
+<body>
+  <h1>Arquitectura de Microservicios Multilenguaje + SQLite</h1>
+  <div class="sub">Cada tarjeta consulta directamente el puerto de su microservicio y su propia base de datos SQLite aislada.</div>
+
+  <div class="badges">
+    <span id="st-users" class="badge">Python Users (:8000) ...</span>
+    <span id="st-auth" class="badge">Java Auth (:8001) ...</span>
+    <span id="st-orders" class="badge">Go Orders (:8002) ...</span>
+    <span id="st-products" class="badge">Node Products (:8003) ...</span>
+    <button onclick="refreshAll()">Refrescar Todo</button>
+  </div>
+
+  <div class="grid">
+    <!-- 1. AUTH API (JAVA :8001) -->
+    <div class="card">
+      <h2>1. Auth API (Java 21)</h2>
+      <div class="meta">Puerto 8001 · SQLite: <code>/data/auth.db</code> (<code>auth_data</code>)</div>
+      <form onsubmit="doLogin(event)">
+        <input id="auth-user" placeholder="Usuario" value="mc" required />
+        <input id="auth-pass" type="password" placeholder="Contraseña" value="admin123" required />
+        <button type="submit">Probar Login</button>
+      </form>
+      <div id="auth-msg" class="msg">Prueba con <b>mc</b> / <b>admin123</b> (o una clave errónea).</div>
+      <table>
+        <thead><tr><th>ID</th><th>Usuario</th><th>Resultado</th><th>Fecha</th></tr></thead>
+        <tbody id="tbl-logs"></tbody>
+      </table>
+    </div>
+
+    <!-- 2. USERS API (PYTHON :8000) -->
+    <div class="card">
+      <h2>2. Users API (Python FastAPI)</h2>
+      <div class="meta">Puerto 8000 · SQLite: <code>/data/users.db</code> (<code>users_data</code>)</div>
+      <form onsubmit="createUser(event)">
+        <input id="u-name" placeholder="Nombre" required />
+        <input id="u-email" type="email" placeholder="Email" required />
+        <input id="u-role" placeholder="Rol (user/admin)" value="user" required />
+        <button type="submit">Crear</button>
+      </form>
+      <table>
+        <thead><tr><th>ID</th><th>Nombre</th><th>Email</th><th>Rol</th><th></th></tr></thead>
+        <tbody id="tbl-users"></tbody>
+      </table>
+    </div>
+
+    <!-- 3. PRODUCTS API (NODE :8003) -->
+    <div class="card">
+      <h2>3. Products API (Node.js)</h2>
+      <div class="meta">Puerto 8003 · SQLite: <code>/data/products.db</code> (<code>products_data</code>)</div>
+      <form onsubmit="createProduct(event)">
+        <input id="p-name" placeholder="Producto" required />
+        <input id="p-desc" placeholder="Descripción" />
+        <input id="p-price" type="number" step="0.01" placeholder="Precio" required />
+        <input id="p-stock" type="number" placeholder="Stock" value="10" required />
+        <button type="submit">Crear</button>
+      </form>
+      <table>
+        <thead><tr><th>ID</th><th>Nombre</th><th>Precio</th><th>Stock</th><th></th></tr></thead>
+        <tbody id="tbl-products"></tbody>
+      </table>
+    </div>
+
+    <!-- 4. ORDERS API (GO :8002) -->
+    <div class="card">
+      <h2>4. Orders API (Go)</h2>
+      <div class="meta">Puerto 8002 · SQLite: <code>/data/orders.db</code> (<code>orders_data</code>)</div>
+      <form onsubmit="createOrder(event)">
+        <input id="o-user" type="number" placeholder="User ID" value="1" required />
+        <input id="o-prod" type="number" placeholder="Prod ID" value="1" required />
+        <input id="o-qty" type="number" placeholder="Cant." value="1" required />
+        <input id="o-total" type="number" step="0.01" placeholder="Total $" value="99.99" required />
+        <button type="submit">Crear</button>
+      </form>
+      <table>
+        <thead><tr><th>ID</th><th>U/P</th><th>Total</th><th>Estado</th><th></th></tr></thead>
+        <tbody id="tbl-orders"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const HOST = window.location.hostname || "localhost";
+    const API = {
+      users: `http://${HOST}:8000`,
+      auth: `http://${HOST}:8001`,
+      orders: `http://${HOST}:8002`,
+      products: `http://${HOST}:8003`,
+    };
+
+    async function checkHealth(url, elId, label) {
+      const el = document.getElementById(elId);
+      try {
+        const r = await fetch(`${url}/health`);
+        el.className = r.ok ? "badge ok" : "badge err";
+        el.textContent = `${label}: ${r.ok ? "ONLINE" : "ERROR"}`;
+      } catch {
+        el.className = "badge err";
+        el.textContent = `${label}: OFFLINE`;
+      }
+    }
+
+    async function doLogin(e) {
+      e.preventDefault();
+      const username = document.getElementById("auth-user").value;
+      const password = document.getElementById("auth-pass").value;
+      const msg = document.getElementById("auth-msg");
+      const r = await fetch(`${API.auth}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await r.json();
+      msg.style.color = data.authenticated ? "#86efac" : "#fca5a5";
+      msg.textContent = `HTTP ${r.status} → ${JSON.stringify(data)}`;
+      loadLogs();
+    }
+
+    async function loadLogs() {
+      const r = await fetch(`${API.auth}/auth/logs`);
+      const data = await r.json();
+      document.getElementById("tbl-logs").innerHTML = (data.logs || []).slice(0, 6).map(l =>
+        `<tr><td>${l.id}</td><td>${l.username}</td><td>${l.success ? "OK" : "FALLO"}</td><td>${l.created_at}</td></tr>`
+      ).join("");
+    }
+
+    async function loadUsers() {
+      const r = await fetch(`${API.users}/users`);
+      const data = await r.json();
+      document.getElementById("tbl-users").innerHTML = (data.users || []).map(u =>
+        `<tr><td>${u.id}</td><td>${u.name}</td><td>${u.email}</td><td>${u.role}</td>
+         <td><button class="del" onclick="delItem('${API.users}/users/${u.id}')">X</button></td></tr>`
+      ).join("");
+    }
+
+    async function createUser(e) {
+      e.preventDefault();
+      await fetch(`${API.users}/users`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: document.getElementById("u-name").value,
+          email: document.getElementById("u-email").value,
+          role: document.getElementById("u-role").value,
+        }),
+      });
+      e.target.reset();
+      document.getElementById("u-role").value = "user";
+      loadUsers();
+    }
+
+    async function loadProducts() {
+      const r = await fetch(`${API.products}/products`);
+      const data = await r.json();
+      document.getElementById("tbl-products").innerHTML = (data.products || []).map(p =>
+        `<tr><td>${p.id}</td><td>${p.name}</td><td>$${p.price}</td><td>${p.stock}</td>
+         <td><button class="del" onclick="delItem('${API.products}/products/${p.id}')">X</button></td></tr>`
+      ).join("");
+    }
+
+    async function createProduct(e) {
+      e.preventDefault();
+      await fetch(`${API.products}/products`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: document.getElementById("p-name").value,
+          description: document.getElementById("p-desc").value,
+          price: parseFloat(document.getElementById("p-price").value),
+          stock: parseInt(document.getElementById("p-stock").value, 10),
+        }),
+      });
+      e.target.reset();
+      document.getElementById("p-stock").value = "10";
+      loadProducts();
+    }
+
+    async function loadOrders() {
+      const r = await fetch(`${API.orders}/orders`);
+      const data = await r.json();
+      const statuses = ["pending", "confirmed", "shipped", "delivered", "cancelled"];
+      document.getElementById("tbl-orders").innerHTML = (data.orders || []).map(o =>
+        `<tr><td>${o.id}</td><td>U${o.user_id}/P${o.product_id} (x${o.quantity})</td><td>$${o.total}</td>
+         <td><select onchange="updateOrderStatus(${o.id}, this.value)">
+           ${statuses.map(s => `<option value="${s}" ${s === o.status ? "selected" : ""}>${s}</option>`).join("")}
+         </select></td>
+         <td><button class="del" onclick="delItem('${API.orders}/orders/${o.id}')">X</button></td></tr>`
+      ).join("");
+    }
+
+    async function createOrder(e) {
+      e.preventDefault();
+      await fetch(`${API.orders}/orders`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_id: parseInt(document.getElementById("o-user").value, 10),
+          product_id: parseInt(document.getElementById("o-prod").value, 10),
+          quantity: parseInt(document.getElementById("o-qty").value, 10),
+          total: parseFloat(document.getElementById("o-total").value),
+          status: "pending",
+        }),
+      });
+      loadOrders();
+    }
+
+    async function updateOrderStatus(id, status) {
+      await fetch(`${API.orders}/orders/${id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      loadOrders();
+    }
+
+    async function delItem(url) {
+      await fetch(url, { method: "DELETE" });
+      refreshAll();
+    }
+
+    function refreshAll() {
+      checkHealth(API.users, "st-users", "Python Users (:8000)");
+      checkHealth(API.auth, "st-auth", "Java Auth (:8001)");
+      checkHealth(API.orders, "st-orders", "Go Orders (:8002)");
+      checkHealth(API.products, "st-products", "Node Products (:8003)");
+      loadLogs();
+      loadUsers();
+      loadProducts();
+      loadOrders();
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>

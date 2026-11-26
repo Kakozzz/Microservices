@@ -97,6 +97,7 @@ public class AuthApp {
     }
 
     private static void handleHealth(HttpExchange exchange) throws IOException {
+        if (handleCorsPreflight(exchange)) return;
         if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
             sendJson(exchange, 405, Map.of("error", "Method not allowed"));
             return;
@@ -109,6 +110,7 @@ public class AuthApp {
     }
 
     private static void handleStatus(HttpExchange exchange) throws IOException {
+        if (handleCorsPreflight(exchange)) return;
         if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
             sendJson(exchange, 405, Map.of("error", "Method not allowed"));
             return;
@@ -135,6 +137,7 @@ public class AuthApp {
     }
 
     private static void handleLogin(HttpExchange exchange) throws IOException {
+        if (handleCorsPreflight(exchange)) return;
         if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
             sendJson(exchange, 405, Map.of("error", "Method not allowed"));
             return;
@@ -196,6 +199,7 @@ public class AuthApp {
     }
 
     private static void handleLogs(HttpExchange exchange) throws IOException {
+        if (handleCorsPreflight(exchange)) return;
         if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
             sendJson(exchange, 405, Map.of("error", "Method not allowed"));
             return;
@@ -233,8 +237,25 @@ public class AuthApp {
         }
     }
 
+    private static void addCorsHeaders(HttpExchange exchange) {
+        exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
+        exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+        exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type");
+    }
+
+    private static boolean handleCorsPreflight(HttpExchange exchange) throws IOException {
+        if ("OPTIONS".equalsIgnoreCase(exchange.getRequestMethod())) {
+            addCorsHeaders(exchange);
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+            return true;
+        }
+        return false;
+    }
+
     private static void sendJson(HttpExchange exchange, int statusCode, Object data) throws IOException {
         byte[] bytes = MAPPER.writeValueAsBytes(data);
+        addCorsHeaders(exchange);
         exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         exchange.sendResponseHeaders(statusCode, bytes.length);
         try (OutputStream os = exchange.getResponseBody()) {

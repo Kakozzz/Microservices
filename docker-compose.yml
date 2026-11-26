@@ -66,6 +66,16 @@ services:
     mem_limit: 160m
     restart: unless-stopped
 
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: frontend
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    mem_limit: 32m
+    restart: unless-stopped
+
 volumes:
   users_data:
   auth_data:
