@@ -1,0 +1,73 @@
+services:
+  users-api:
+    build:
+      context: ./users-api
+      dockerfile: Dockerfile
+    container_name: users-api
+    ports:
+      - "${USERS_PORT:-8000}:${USERS_PORT:-8000}"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "${USERS_PORT:-8000}"
+      DB_PATH: "/data/users.db"
+    volumes:
+      - users_data:/data
+    mem_limit: 160m
+    restart: unless-stopped
+
+  auth-api:
+    build:
+      context: ./auth-api
+      dockerfile: Dockerfile
+    container_name: auth-api
+    ports:
+      - "${AUTH_PORT:-8001}:${AUTH_PORT:-8001}"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "${AUTH_PORT:-8001}"
+      DB_PATH: "/data/auth.db"
+      SEED_USER: "${AUTH_SEED_USER:-mc}"
+      SEED_PASSWORD: "${AUTH_SEED_PASSWORD:-admin123}"
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx192m -XX:+UseSerialGC"
+    volumes:
+      - auth_data:/data
+    mem_limit: 256m
+    restart: unless-stopped
+
+  orders-api:
+    build:
+      context: ./orders-api
+      dockerfile: Dockerfile
+    container_name: orders-api
+    ports:
+      - "${ORDERS_PORT:-8002}:${ORDERS_PORT:-8002}"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "${ORDERS_PORT:-8002}"
+      DB_PATH: "/data/orders.db"
+    volumes:
+      - orders_data:/data
+    mem_limit: 96m
+    restart: unless-stopped
+
+  products-api:
+    build:
+      context: ./products-api
+      dockerfile: Dockerfile
+    container_name: products-api
+    ports:
+      - "${PRODUCTS_PORT:-8003}:${PRODUCTS_PORT:-8003}"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "${PRODUCTS_PORT:-8003}"
+      DB_PATH: "/data/products.db"
+    volumes:
+      - products_data:/data
+    mem_limit: 160m
+    restart: unless-stopped
+
+volumes:
+  users_data:
+  auth_data:
+  orders_data:
+  products_data:

@@ -1,0 +1,33 @@
+# Environment files
+.env
+.env.local
+
+# SQLite local files
+*.db
+*.db-shm
+*.db-wal
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Java / Maven
+auth-api/target/
+*.class
+*.jar
+
+# Go
+orders-api/orders-api
+
+# Node.js
+products-api/node_modules/
+npm-debug.log*
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
