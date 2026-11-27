@@ -95,7 +95,7 @@ curl -s http://localhost:8000/health
 # Crear usuario
 curl -s -X POST http://localhost:8000/users \
   -H "Content-Type: application/json" \
-  -d '{"name":"Ana Perez","email":"ana@example.com","role":"admin"}'
+  -d '{"name":"Ana Perez","email":"ana@example.com","password":"secret123","role":"admin"}'
 
 # Listar usuarios
 curl -s http://localhost:8000/users

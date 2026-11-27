@@ -1,3 +1,4 @@
+import hashlib
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -20,6 +21,10 @@ app.add_middleware(
 )
 
 
+def hash_password(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def init_db() -> None:
     db_dir = os.path.dirname(DB_PATH)
     if db_dir:
@@ -32,11 +37,15 @@ def init_db() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
                 email TEXT NOT NULL UNIQUE,
+                password TEXT NOT NULL DEFAULT '',
                 role TEXT NOT NULL DEFAULT 'user',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
             """
         )
+        cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
+        if "password" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN password TEXT NOT NULL DEFAULT ''")
         conn.commit()
 
 
@@ -53,12 +62,14 @@ def get_db():
 class UserCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(default="123456", min_length=1, max_length=255)
     role: str = Field(default="user", min_length=1, max_length=50)
 
 
 class UserUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     email: Optional[str] = Field(default=None, min_length=3, max_length=255)
+    password: Optional[str] = Field(default=None, min_length=1, max_length=255)
     role: Optional[str] = Field(default=None, min_length=1, max_length=50)
 
 
@@ -98,8 +109,13 @@ def create_user(payload: UserCreate):
     with get_db() as conn:
         try:
             cursor = conn.execute(
-                "INSERT INTO users (name, email, role) VALUES (?, ?, ?)",
-                (payload.name.strip(), payload.email.strip().lower(), payload.role.strip()),
+                "INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)",
+                (
+                    payload.name.strip(),
+                    payload.email.strip().lower(),
+                    hash_password(payload.password),
+                    payload.role.strip(),
+                ),
             )
             conn.commit()
             user_id = cursor.lastrowid
@@ -117,7 +133,7 @@ def create_user(payload: UserCreate):
 def update_user(user_id: int, payload: UserUpdate):
     with get_db() as conn:
         existing = conn.execute(
-            "SELECT id, name, email, role, created_at FROM users WHERE id = ?",
+            "SELECT id, name, email, password, role, created_at FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
         if not existing:
@@ -129,12 +145,17 @@ def update_user(user_id: int, payload: UserUpdate):
             if payload.email is not None
             else existing["email"]
         )
+        new_password = (
+            hash_password(payload.password)
+            if payload.password is not None
+            else existing["password"]
+        )
         new_role = payload.role.strip() if payload.role is not None else existing["role"]
 
         try:
             conn.execute(
-                "UPDATE users SET name = ?, email = ?, role = ? WHERE id = ?",
-                (new_name, new_email, new_role, user_id),
+                "UPDATE users SET name = ?, email = ?, password = ?, role = ? WHERE id = ?",
+                (new_name, new_email, new_password, new_role, user_id),
             )
             conn.commit()
         except sqlite3.IntegrityError:

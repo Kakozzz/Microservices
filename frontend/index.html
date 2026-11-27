@@ -65,6 +65,7 @@
       <form onsubmit="createUser(event)">
         <input id="u-name" placeholder="Nombre" required />
         <input id="u-email" type="email" placeholder="Email" required />
+        <input id="u-pass" type="password" placeholder="Clave" value="123456" required />
         <input id="u-role" placeholder="Rol (user/admin)" value="user" required />
         <button type="submit">Crear</button>
       </form>
@@ -171,10 +172,12 @@
         body: JSON.stringify({
           name: document.getElementById("u-name").value,
           email: document.getElementById("u-email").value,
+          password: document.getElementById("u-pass").value,
           role: document.getElementById("u-role").value,
         }),
       });
       e.target.reset();
+      document.getElementById("u-pass").value = "123456";
       document.getElementById("u-role").value = "user";
       loadUsers();
     }
