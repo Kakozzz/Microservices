@@ -9,7 +9,10 @@ services:
     environment:
       HOST: "0.0.0.0"
       PORT: "${USERS_PORT:-8000}"
+      DB_TYPE: "${DB_TYPE:-sqlite}"
       DB_PATH: "/data/users.db"
+      DYNAMODB_TABLE: "${USERS_DYNAMODB_TABLE:-users_table}"
+      AWS_REGION: "${AWS_REGION:-us-east-1}"
     volumes:
       - users_data:/data
     mem_limit: 160m
@@ -25,7 +28,10 @@ services:
     environment:
       HOST: "0.0.0.0"
       PORT: "${AUTH_PORT:-8001}"
+      DB_TYPE: "${DB_TYPE:-sqlite}"
       DB_PATH: "/data/auth.db"
+      DYNAMODB_TABLE: "${AUTH_DYNAMODB_TABLE:-auth_table}"
+      AWS_REGION: "${AWS_REGION:-us-east-1}"
       SEED_USER: "${AUTH_SEED_USER:-mc}"
       SEED_PASSWORD: "${AUTH_SEED_PASSWORD:-admin123}"
       JAVA_TOOL_OPTIONS: "-Xms64m -Xmx192m -XX:+UseSerialGC"
@@ -44,7 +50,10 @@ services:
     environment:
       HOST: "0.0.0.0"
       PORT: "${ORDERS_PORT:-8002}"
+      DB_TYPE: "${DB_TYPE:-sqlite}"
       DB_PATH: "/data/orders.db"
+      DYNAMODB_TABLE: "${ORDERS_DYNAMODB_TABLE:-orders_table}"
+      AWS_REGION: "${AWS_REGION:-us-east-1}"
     volumes:
       - orders_data:/data
     mem_limit: 96m
@@ -60,7 +69,10 @@ services:
     environment:
       HOST: "0.0.0.0"
       PORT: "${PRODUCTS_PORT:-8003}"
+      DB_TYPE: "${DB_TYPE:-sqlite}"
       DB_PATH: "/data/products.db"
+      DYNAMODB_TABLE: "${PRODUCTS_DYNAMODB_TABLE:-products_table}"
+      AWS_REGION: "${AWS_REGION:-us-east-1}"
     volumes:
       - products_data:/data
     mem_limit: 160m

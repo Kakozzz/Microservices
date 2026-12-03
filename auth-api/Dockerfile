@@ -9,7 +9,10 @@ FROM eclipse-temurin:21-jre-alpine
 
 ENV HOST=0.0.0.0 \
     PORT=8001 \
+    DB_TYPE=sqlite \
     DB_PATH=/data/auth.db \
+    DYNAMODB_TABLE=auth_table \
+    AWS_REGION=us-east-1 \
     SEED_USER=mc \
     SEED_PASSWORD=admin123 \
     JAVA_TOOL_OPTIONS="-Xms64m -Xmx192m -XX:+UseSerialGC"

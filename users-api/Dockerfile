@@ -10,7 +10,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     HOST=0.0.0.0 \
     PORT=8000 \
-    DB_PATH=/data/users.db
+    DB_TYPE=sqlite \
+    DB_PATH=/data/users.db \
+    DYNAMODB_TABLE=users_table \
+    AWS_REGION=us-east-1
 
 WORKDIR /app
 COPY --from=builder /install /usr/local

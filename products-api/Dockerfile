@@ -9,7 +9,10 @@ FROM node:22-alpine
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8003 \
-    DB_PATH=/data/products.db
+    DB_TYPE=sqlite \
+    DB_PATH=/data/products.db \
+    DYNAMODB_TABLE=products_table \
+    AWS_REGION=us-east-1
 
 WORKDIR /app
 COPY --from=builder /build/node_modules ./node_modules

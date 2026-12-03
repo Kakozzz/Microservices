@@ -4,11 +4,28 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClientBuilder;
+import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
+import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
+import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.ReturnValue;
+import software.amazon.awssdk.services.dynamodb.model.ScanRequest;
+import software.amazon.awssdk.services.dynamodb.model.ScanResponse;
+import software.amazon.awssdk.services.dynamodb.model.UpdateItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.UpdateItemResponse;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -18,7 +35,12 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,14 +49,26 @@ import java.util.concurrent.Executors;
 
 public class AuthApp {
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final DateTimeFormatter TS_FMT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneOffset.UTC);
+
+    private static String dbType;
     private static String dbPath;
     private static String jdbcUrl;
+    private static String dynamoTable;
+    private static String awsRegion;
+    private static String dynamoEndpoint;
+    private static DynamoDbClient dynamoClient;
 
     public static void main(String[] args) throws Exception {
         String host = env("HOST", "0.0.0.0");
         int port = Integer.parseInt(env("PORT", "8001"));
+        dbType = env("DB_TYPE", "sqlite").toLowerCase();
         dbPath = env("DB_PATH", "/data/auth.db");
         jdbcUrl = "jdbc:sqlite:" + dbPath;
+        dynamoTable = env("DYNAMODB_TABLE", "auth_table");
+        awsRegion = env("AWS_REGION", env("AWS_DEFAULT_REGION", "us-east-1"));
+        dynamoEndpoint = env("DYNAMODB_ENDPOINT", "");
 
         String seedUser = env("SEED_USER", "mc");
         String seedPassword = env("SEED_PASSWORD", "admin123");
@@ -49,7 +83,12 @@ public class AuthApp {
         server.setExecutor(Executors.newFixedThreadPool(4));
         server.start();
 
-        System.out.printf("auth-api listening on http://%s:%d (db: %s)%n", host, port, dbPath);
+        String target = isDynamo() ? "dynamodb:" + dynamoTable : dbPath;
+        System.out.printf("auth-api listening on http://%s:%d (%s)%n", host, port, target);
+    }
+
+    private static boolean isDynamo() {
+        return "dynamodb".equals(dbType);
     }
 
     private static String env(String key, String fallback) {
@@ -57,7 +96,46 @@ public class AuthApp {
         return (value == null || value.isBlank()) ? fallback : value.trim();
     }
 
+    private static String nowUtc() {
+        return TS_FMT.format(Instant.now());
+    }
+
     private static void initDb(String seedUser, String seedPassword) throws SQLException {
+        if (isDynamo()) {
+            DynamoDbClientBuilder builder = DynamoDbClient.builder()
+                    .httpClient(UrlConnectionHttpClient.create())
+                    .region(Region.of(awsRegion));
+            if (!dynamoEndpoint.isBlank()) {
+                builder.endpointOverride(URI.create(dynamoEndpoint));
+                String accessKey = env("AWS_ACCESS_KEY_ID", "local");
+                String secretKey = env("AWS_SECRET_ACCESS_KEY", "local");
+                builder.credentialsProvider(
+                        StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey)));
+            } else {
+                builder.credentialsProvider(DefaultCredentialsProvider.create());
+            }
+            dynamoClient = builder.build();
+
+            Map<String, AttributeValue> userItem = new HashMap<>();
+            userItem.put("id", AttributeValue.fromS("USER#" + seedUser));
+            userItem.put("record_type", AttributeValue.fromS("user"));
+            userItem.put("username", AttributeValue.fromS(seedUser));
+            userItem.put("password_hash", AttributeValue.fromS(sha256(seedPassword)));
+            userItem.put("role", AttributeValue.fromS("admin"));
+            userItem.put("created_at", AttributeValue.fromS(nowUtc()));
+
+            try {
+                dynamoClient.putItem(PutItemRequest.builder()
+                        .tableName(dynamoTable)
+                        .item(userItem)
+                        .conditionExpression("attribute_not_exists(id)")
+                        .build());
+            } catch (ConditionalCheckFailedException ignored) {
+                // Seed user already exists in DynamoDB
+            }
+            return;
+        }
+
         File dbFile = new File(dbPath);
         File parent = dbFile.getParentFile();
         if (parent != null && !parent.exists()) {
@@ -96,6 +174,32 @@ public class AuthApp {
         }
     }
 
+    private static int dynamoNextLogId() {
+        UpdateItemResponse resp = dynamoClient.updateItem(UpdateItemRequest.builder()
+                .tableName(dynamoTable)
+                .key(Map.of("id", AttributeValue.fromS("__counter__")))
+                .updateExpression("ADD seq :inc")
+                .expressionAttributeValues(Map.of(":inc", AttributeValue.fromN("1")))
+                .returnValues(ReturnValue.UPDATED_NEW)
+                .build());
+        return Integer.parseInt(resp.attributes().get("seq").n());
+    }
+
+    private static List<Map<String, AttributeValue>> dynamoScanAll() {
+        List<Map<String, AttributeValue>> all = new ArrayList<>();
+        Map<String, AttributeValue> lastKey = null;
+        do {
+            ScanRequest.Builder req = ScanRequest.builder().tableName(dynamoTable);
+            if (lastKey != null && !lastKey.isEmpty()) {
+                req.exclusiveStartKey(lastKey);
+            }
+            ScanResponse resp = dynamoClient.scan(req.build());
+            all.addAll(resp.items());
+            lastKey = resp.lastEvaluatedKey();
+        } while (lastKey != null && !lastKey.isEmpty());
+        return all;
+    }
+
     private static void handleHealth(HttpExchange exchange) throws IOException {
         if (handleCorsPreflight(exchange)) return;
         if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
@@ -105,7 +209,13 @@ public class AuthApp {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", "ok");
         body.put("service", "auth-api");
-        body.put("db_path", dbPath);
+        body.put("db_type", dbType);
+        if (isDynamo()) {
+            body.put("table", dynamoTable);
+            body.put("region", awsRegion);
+        } else {
+            body.put("db_path", dbPath);
+        }
         sendJson(exchange, 200, body);
     }
 
@@ -115,6 +225,30 @@ public class AuthApp {
             sendJson(exchange, 405, Map.of("error", "Method not allowed"));
             return;
         }
+
+        if (isDynamo()) {
+            try {
+                int totalUsers = 0;
+                int totalAttempts = 0;
+                for (Map<String, AttributeValue> item : dynamoScanAll()) {
+                    AttributeValue rt = item.get("record_type");
+                    if (rt == null) continue;
+                    if ("user".equals(rt.s())) totalUsers++;
+                    else if ("log".equals(rt.s())) totalAttempts++;
+                }
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("status", "ok");
+                body.put("service", "auth-api");
+                body.put("db_type", dbType);
+                body.put("total_users", totalUsers);
+                body.put("total_login_attempts", totalAttempts);
+                sendJson(exchange, 200, body);
+            } catch (Exception e) {
+                sendJson(exchange, 500, Map.of("error", "DynamoDB error", "details", e.getMessage()));
+            }
+            return;
+        }
+
         try (Connection conn = DriverManager.getConnection(jdbcUrl);
              Statement stmt = conn.createStatement()) {
             int totalUsers = 0;
@@ -128,6 +262,7 @@ public class AuthApp {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("status", "ok");
             body.put("service", "auth-api");
+            body.put("db_type", dbType);
             body.put("total_users", totalUsers);
             body.put("total_login_attempts", totalAttempts);
             sendJson(exchange, 200, body);
@@ -157,6 +292,48 @@ public class AuthApp {
 
         if (username.isEmpty() || password.isEmpty()) {
             sendJson(exchange, 400, Map.of("authenticated", false, "message", "username and password are required"));
+            return;
+        }
+
+        if (isDynamo()) {
+            try {
+                Map<String, AttributeValue> userItem = dynamoClient.getItem(GetItemRequest.builder()
+                        .tableName(dynamoTable)
+                        .key(Map.of("id", AttributeValue.fromS("USER#" + username)))
+                        .build()).item();
+
+                String storedHash = (userItem != null && userItem.containsKey("password_hash"))
+                        ? userItem.get("password_hash").s()
+                        : null;
+                String role = (userItem != null && userItem.containsKey("role"))
+                        ? userItem.get("role").s()
+                        : null;
+
+                boolean valid = storedHash != null && storedHash.equals(sha256(password));
+                String message = valid ? "Login successful" : "Invalid credentials";
+
+                int logId = dynamoNextLogId();
+                Map<String, AttributeValue> logItem = new HashMap<>();
+                logItem.put("id", AttributeValue.fromS("LOG#" + logId));
+                logItem.put("record_type", AttributeValue.fromS("log"));
+                logItem.put("log_id", AttributeValue.fromN(String.valueOf(logId)));
+                logItem.put("username", AttributeValue.fromS(username));
+                logItem.put("success", AttributeValue.fromN(valid ? "1" : "0"));
+                logItem.put("message", AttributeValue.fromS(message));
+                logItem.put("created_at", AttributeValue.fromS(nowUtc()));
+                dynamoClient.putItem(PutItemRequest.builder().tableName(dynamoTable).item(logItem).build());
+
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("authenticated", valid);
+                body.put("username", username);
+                if (valid && role != null) {
+                    body.put("role", role);
+                }
+                body.put("message", message);
+                sendJson(exchange, valid ? 200 : 401, body);
+            } catch (Exception e) {
+                sendJson(exchange, 500, Map.of("error", "DynamoDB error", "details", e.getMessage()));
+            }
             return;
         }
 
@@ -204,6 +381,35 @@ public class AuthApp {
             sendJson(exchange, 405, Map.of("error", "Method not allowed"));
             return;
         }
+
+        if (isDynamo()) {
+            try {
+                List<Map<String, Object>> logs = new ArrayList<>();
+                for (Map<String, AttributeValue> item : dynamoScanAll()) {
+                    AttributeValue rt = item.get("record_type");
+                    if (rt == null || !"log".equals(rt.s())) continue;
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("id", Integer.parseInt(item.get("log_id").n()));
+                    row.put("username", item.get("username").s());
+                    row.put("success", "1".equals(item.get("success").n()));
+                    row.put("message", item.get("message").s());
+                    row.put("created_at", item.get("created_at").s());
+                    logs.add(row);
+                }
+                logs.sort(Comparator.comparingInt((Map<String, Object> m) -> (Integer) m.get("id")).reversed());
+                if (logs.size() > 50) {
+                    logs = logs.subList(0, 50);
+                }
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("logs", logs);
+                body.put("count", logs.size());
+                sendJson(exchange, 200, body);
+            } catch (Exception e) {
+                sendJson(exchange, 500, Map.of("error", "DynamoDB error", "details", e.getMessage()));
+            }
+            return;
+        }
+
         try (Connection conn = DriverManager.getConnection(jdbcUrl);
              PreparedStatement ps = conn.prepareStatement(
                      "SELECT id, username, success, message, created_at FROM login_logs ORDER BY id DESC LIMIT 50");

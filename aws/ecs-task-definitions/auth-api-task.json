@@ -1,0 +1,40 @@
+{
+  "family": "auth-api-task",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/ecsMicroservicesTaskRole",
+  "containerDefinitions": [
+    {
+      "name": "auth-api",
+      "image": "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/auth-api:latest",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 8001,
+          "hostPort": 8001,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        { "name": "HOST", "value": "0.0.0.0" },
+        { "name": "PORT", "value": "8001" },
+        { "name": "DB_TYPE", "value": "dynamodb" },
+        { "name": "DYNAMODB_TABLE", "value": "auth_table" },
+        { "name": "AWS_REGION", "value": "<AWS_REGION>" },
+        { "name": "JAVA_TOOL_OPTIONS", "value": "-Xms64m -Xmx256m -XX:+UseSerialGC" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/auth-api",
+          "awslogs-region": "<AWS_REGION>",
+          "awslogs-stream-prefix": "ecs",
+          "awslogs-create-group": "true"
+        }
+      }
+    }
+  ]
+}
